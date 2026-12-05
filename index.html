@@ -59,6 +59,11 @@
     border-radius:20px;padding:7px 14px;font-size:13px;cursor:pointer;transition:.15s;
   }
   nav button.active{background:linear-gradient(135deg,#7a5318,#d4a94e);color:#1a1406;border-color:var(--gold);font-weight:700}
+  .tab-back{
+    display:none;margin-top:10px;background:var(--bg2);border:1px solid var(--line);
+    color:var(--dim);border-radius:16px;padding:5px 12px;font-size:12px;cursor:pointer;
+  }
+  .tab-back:hover{border-color:var(--gold);color:var(--gold2)}
   main{max-width:860px;margin:0 auto;padding:14px 14px 0}
   .chips{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 14px}
   .chips button{
@@ -291,6 +296,7 @@
     <input id="search" type="search" aria-label="搜索配方、材料或丹药" placeholder="搜索丹药 / 材料 / 配方… 如：筑基丹、凝露草、魂石">
     <span class="clear" id="clearBtn">✕</span>
   </div>
+  <button id="tabBack" class="tab-back" type="button">← 上一页签</button>
   <nav id="tabs">
     <button data-tab="realms" class="active">修为丹药</button>
     <button data-tab="alchemy">炼丹丹方</button>
@@ -572,6 +578,7 @@ const guide = `<h2>🏯 第一步：找悦灵城（官方新手任务 1）</h2>
 const $ = id => document.getElementById(id);
 const TAB_IDS = ["realms","alchemy","refine","craft","materials","favorites","guide"];
 let currentTab = "alchemy";
+let tabHistory = [];
 let guideObserver = null;
 let alchemyFilter = "全部";
 let refineFilter = "全部";
@@ -983,6 +990,7 @@ function showTab(tab, syncUrl = true, push = false){
     writeUrlState(tab, $("search").value.trim(), push);
     window.scrollTo(0, y);
   }
+  updateTabBack();
 }
 function tabFromHash(){
   const h = location.hash.replace(/^#/, "");
@@ -994,6 +1002,25 @@ function applyUrlState(state){
   $("clearBtn").style.display = q ? "block" : "none";
   showTab(state.tab || "alchemy", false);
   renderAll();
+}
+function updateTabBack(){
+  const b = $("tabBack");
+  if(!b) return;
+  b.style.display = tabHistory.length ? "inline-flex" : "none";
+}
+function switchTab(tab){
+  if(!TAB_IDS.includes(tab) || tab === currentTab) return;
+  tabHistory.push(currentTab);
+  showTab(tab, true, true);
+  renderAll();
+  updateTabBack();
+}
+function goBackTab(){
+  if(tabHistory.length === 0) return;
+  const prev = tabHistory.pop();
+  showTab(prev, true, true);
+  renderAll();
+  updateTabBack();
 }
 
 /* 搜索增强：命中境界关键词（练气/筑基/金丹/元婴/化神/飞升/凡人/突破）时自动切到「修为丹药」页 */
@@ -1115,7 +1142,8 @@ if(initialUrl.q){
   $("search").value = initialUrl.q;
   $("clearBtn").style.display = "block";
 }
-document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{showTab(b.dataset.tab, true, true);renderAll()});
+document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{switchTab(b.dataset.tab)});
+$("tabBack").onclick = goBackTab;
 $("search").addEventListener("input", ()=>{
   $("clearBtn").style.display = $("search").value? "block":"none";
   const q = $("search").value.trim();
@@ -1135,11 +1163,14 @@ renderAlchemyChips(); renderRefineChips(); renderMatChips(); renderRealmChips();
 const initialTab = initialUrl.tab || "alchemy";
 showTab(initialTab, false);
 renderAll();
+updateTabBack();
 if(initialUrl.q){ try{ window.scrollTo(0, 0); }catch(e){} }
 window.addEventListener("hashchange", ()=>{
+  tabHistory = [];
   applyUrlState(parseUrlState());
 });
 window.addEventListener("popstate", ()=>{
+  tabHistory = [];
   applyUrlState(parseUrlState());
 });
 document.addEventListener("keydown", e => {
