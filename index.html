@@ -100,6 +100,13 @@
   }
   .share-recipe:hover{border-color:var(--blue);color:var(--blue)}
   .share-recipe:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+  .fav-recipe{
+    margin-top:8px;margin-left:6px;background:var(--bg2);border:1px solid var(--line);color:var(--dim);
+    border-radius:8px;padding:4px 9px;font-size:11px;cursor:pointer;transition:.15s;
+  }
+  .fav-recipe:hover{border-color:var(--gold);color:var(--gold2)}
+  .fav-recipe.active{background:#3a2c10;border-color:var(--gold);color:var(--gold2)}
+  .fav-recipe:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
   .realm-badge{
     display:inline-block;font-size:10px;color:#10151b;border-radius:10px;
     padding:2px 8px;margin:4px 0 6px;font-weight:700;letter-spacing:.5px;
@@ -290,6 +297,7 @@
     <button data-tab="refine">炼器配方</button>
     <button data-tab="craft">工作台合成</button>
     <button data-tab="materials">材料大全</button>
+    <button data-tab="favorites">收藏</button>
     <button data-tab="guide">玩法说明</button>
   </nav>
 </header>
@@ -319,6 +327,10 @@
     <div class="chips" id="matChips"></div>
     <div class="count-line" id="matCount"></div>
     <div class="grid" id="matGrid"></div>
+  </div>
+  <div id="favorites" style="display:none">
+    <div class="count-line" id="favoritesCount"></div>
+    <div class="grid" id="favoritesGrid"></div>
   </div>
   <div id="guide" style="display:none">
     <div class="guide-box" id="guideBox"></div>
@@ -901,7 +913,7 @@ const guide = `<h2>🏯 第一步：找悦灵城（官方新手任务 1）</h2>
 
 /* ================= 渲染逻辑 ================= */
 const $ = id => document.getElementById(id);
-const TAB_IDS = ["realms","alchemy","refine","craft","materials","guide"];
+const TAB_IDS = ["realms","alchemy","refine","craft","materials","favorites","guide"];
 let currentTab = "alchemy";
 let guideObserver = null;
 let alchemyFilter = "全部";
@@ -920,6 +932,35 @@ const ALL_RECIPES = [
   ...refine.map(r=>({src:"炼器", ...r})),
   ...craft.map(r=>({src:"工作台", ...r})),
 ];
+
+const FAVORITES_KEY = "wmsjRecipeFavoritesV1";
+function recipeKey(r){
+  return [r.src || "", r.result || "", r.count || 1, JSON.stringify(r.ings || [])].join("|");
+}
+function sourceTabFor(r){
+  if(r.src === "炼器") return "refine";
+  if(r.src === "工作台") return "craft";
+  return "alchemy";
+}
+function getFavorites(){
+  try {
+    const raw = JSON.parse(localStorage.getItem(FAVORITES_KEY) || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch(e) { return []; }
+}
+function saveFavorites(list){
+  try { localStorage.setItem(FAVORITES_KEY, JSON.stringify(list)); } catch(e) {}
+}
+function isFavorite(key){
+  return getFavorites().includes(key);
+}
+function toggleFavorite(key){
+  const list = getFavorites();
+  const i = list.indexOf(key);
+  if(i >= 0) list.splice(i, 1); else list.push(key);
+  saveFavorites(list);
+  return i < 0;
+}
 
 function renderAlchemyChips(){
   const tiers = ["全部","零阶","一阶","二阶","三阶","四阶","五阶","六阶","本源丹","饲灵丹","灵草炼化"];
@@ -946,11 +987,14 @@ function matUsedIn(name){
 }
 
 function renderRecipeCard(r){
-  const tag = r.src ? r.src : (r.tier||r.cat);
+  const tag = r.tier || r.cat || r.src;
   const sub = r.note ? `<div class="sub">${esc(r.note)}</div>` : "";
   const pat = r.pat ? (()=>{const cols=Math.max(...r.pat.map(row=>row.length));return `<div class="mini-grid" style="grid-template-columns:repeat(${cols},26px)">${r.pat.map(row=>[...row].map(c=>`<div class="cell ${c==='a'?'m':''}">${c===' '?'·':'材'}</div>`).join("")).join("")}</div>`})() : "";
   const info = pillInfo[r.result] || (r.result.endsWith("种子") ? {realm:"—", role:"炼化"} : null);
   const badge = info ? `<span class="realm-badge" style="background:${realmColor(info.realm)}">${esc(info.realm)} · ${esc(info.role)}</span>` : "";
+  const key = recipeKey(r);
+  const fav = isFavorite(key);
+  const shareTab = sourceTabFor(r);
   return `<div class="card">
     <span class="tag">${esc(tag)}</span>
     <h3><span class="result-item">${esc(r.result)}</span>${r.count>1?`<span class="result-count">×${r.count}</span>`:""}</h3>
@@ -958,7 +1002,8 @@ function renderRecipeCard(r){
     ${sub}
     <div class="ings"><span class="arrow">材料</span>${(r.ings||[]).map(([n,q])=>`<span class="ing" data-name="${esc(n)}"><b>${esc(n)}</b> <span class="q">×${q}</span></span>`).join("")}</div>
     ${pat}
-    <button type="button" class="share-recipe" data-result="${esc(r.result)}" data-tab="${esc(currentTab)}">🔗 复制配方链接</button>
+    <button type="button" class="fav-recipe${fav?" active":""}" data-key="${esc(key)}" aria-pressed="${fav}">${fav?"★ 已收藏":"☆ 收藏"}</button>
+    <button type="button" class="share-recipe" data-result="${esc(r.result)}" data-tab="${esc(shareTab)}">🔗 复制配方链接</button>
   </div>`;
 }
 
@@ -1019,22 +1064,30 @@ function renderAlchemy(){
   if(q){
     list = list.filter(r=> (r.result||"").toLowerCase().includes(q) || (r.ings||[]).some(([n])=>n.toLowerCase().includes(q)) || (r.note||"").toLowerCase().includes(q));
   }
-  $("alchemyGrid").innerHTML = list.map(renderRecipeCard).join("") || `<div style="color:var(--dim);padding:20px">没有找到匹配的丹方</div>`;
+  $("alchemyGrid").innerHTML = list.map(r=>renderRecipeCard({src:"炼丹", ...r})).join("") || `<div style="color:var(--dim);padding:20px">没有找到匹配的丹方</div>`;
   $("alchemyCount").textContent = `共 ${list.length} 个丹方（炼丹炉配方 ${alchemy.length} + 灵草炼化 ${plantRecipes.length}）`;
 }
 function renderRefine(){
   const q = $("search").value.trim().toLowerCase();
   let list = refine.filter(r=>refineFilter==="全部"||r.cat===refineFilter);
   if(q) list = list.filter(r=> (r.result||"").toLowerCase().includes(q) || (r.cat||"").toLowerCase().includes(q) || (r.ings||[]).some(([n])=>n.toLowerCase().includes(q)) || (r.note||"").toLowerCase().includes(q));
-  $("refineGrid").innerHTML = list.map(renderRecipeCard).join("") || `<div style="color:var(--dim);padding:20px">没有找到匹配的炼器配方</div>`;
+  $("refineGrid").innerHTML = list.map(r=>renderRecipeCard({src:"炼器", ...r})).join("") || `<div style="color:var(--dim);padding:20px">没有找到匹配的炼器配方</div>`;
   $("refineCount").textContent = `共 ${list.length} 个炼器配方`;
 }
 function renderCraft(){
   const q = $("search").value.trim().toLowerCase();
   let list = craft;
   if(q) list = list.filter(r=> (r.result||"").toLowerCase().includes(q) || (r.ings||[]).some(([n])=>n.toLowerCase().includes(q)) || (r.note||"").toLowerCase().includes(q));
-  $("craftGrid").innerHTML = list.map(renderRecipeCard).join("") || `<div style="color:var(--dim);padding:20px">没有找到匹配的合成配方</div>`;
+  $("craftGrid").innerHTML = list.map(r=>renderRecipeCard({src:"工作台", ...r})).join("") || `<div style="color:var(--dim);padding:20px">没有找到匹配的合成配方</div>`;
   $("craftCount").textContent = `共 ${list.length} 个工作台配方`;
+}
+function renderFavorites(){
+  const q = $("search").value.trim().toLowerCase();
+  const favs = getFavorites();
+  let list = ALL_RECIPES.filter(r=>favs.includes(recipeKey(r)));
+  if(q) list = list.filter(r=> (r.result||"").toLowerCase().includes(q) || (r.note||"").toLowerCase().includes(q) || (r.ings||[]).some(([n])=>n.toLowerCase().includes(q)));
+  $("favoritesGrid").innerHTML = list.map(renderRecipeCard).join("") || `<div style="color:var(--dim);padding:20px">还没有收藏。点配方卡上的「☆ 收藏」加入这里。</div>`;
+  $("favoritesCount").textContent = `共 ${list.length} 个收藏`;
 }
 function renderMaterials(){
   const q = $("search").value.trim().toLowerCase();
@@ -1216,8 +1269,8 @@ function readTabCount(id){
   return m ? parseInt(m[1], 10) : 0;
 }
 function renderAll(){
-  safeRender(renderAlchemy); safeRender(renderRefine); safeRender(renderCraft); safeRender(renderMaterials); safeRender(renderRealms); safeRender(renderGuide);
-  return {realms:readTabCount("realmCount"), alchemy:readTabCount("alchemyCount"), refine:readTabCount("refineCount"), craft:readTabCount("craftCount"), materials:readTabCount("matCount")};
+  safeRender(renderAlchemy); safeRender(renderRefine); safeRender(renderCraft); safeRender(renderMaterials); safeRender(renderRealms); safeRender(renderFavorites); safeRender(renderGuide);
+  return {realms:readTabCount("realmCount"), alchemy:readTabCount("alchemyCount"), refine:readTabCount("refineCount"), craft:readTabCount("craftCount"), materials:readTabCount("matCount"), favorites:readTabCount("favoritesCount")};
 }
 const searchTabLabels = {alchemy:"炼丹丹方", refine:"炼器配方", craft:"工作台合成", materials:"材料大全", realms:"修为丹药"};
 function preferredTabForQuery(q){
@@ -1310,6 +1363,28 @@ function handleRealmSearch(q){
 }
 
 /* 材料点击 → 反查并跳转到材料大全 */
+/* 收藏 / 取消收藏 */
+document.addEventListener("click", e=>{
+  const favBtn = e.target.closest(".fav-recipe");
+  if(!favBtn) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const key = favBtn.dataset.key || "";
+  if(!key) return;
+  const active = toggleFavorite(key);
+  document.querySelectorAll(".fav-recipe").forEach(b=>{
+    if(b.dataset.key !== key) return;
+    b.classList.toggle("active", active);
+    b.setAttribute("aria-pressed", active ? "true" : "false");
+    b.textContent = active ? "★ 已收藏" : "☆ 收藏";
+  });
+  if(currentTab === "favorites"){
+    renderFavorites();
+    $("favoritesCount").textContent = `共 ${getFavorites().length} 个收藏`;
+  }
+  toast(active ? "已加入收藏" : "已取消收藏");
+});
+
 /* 复制单个配方链接 */
 document.addEventListener("click", e=>{
   const share = e.target.closest(".share-recipe");
