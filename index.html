@@ -1004,9 +1004,12 @@ function renderCalc(){
     const total = Number(count || 0) * times;
     return {name, count: Number(count || 0), total};
   });
+  const calcUrl = new URL(location.href);
+  calcUrl.searchParams.set("tab", "calc");
+  calcUrl.hash = "";
   lastCalcText = `【${r.result}】目标 ${qty} 个，制作 ${times} 次（每次 ${per} 个）\n` +
     lines.map(x => `${x.name} ×${x.total}（每次 ${x.count}）`).join("\n") +
-    `\n${r.note ? "说明：" + r.note + "\n" : ""}网站：${location.href}`;
+    `\n${r.note ? "说明：" + r.note + "\n" : ""}网站：${calcUrl.toString()}`;
   out.innerHTML = `
     <div class="calc-title">${esc(r.result)} ×${qty}</div>
     <div class="calc-sub">${esc(r.src || "")} · ${esc(r.tier || r.cat || "")} · 每次产出 ${per} 个 · 制作 <b>${times}</b> 次</div>
