@@ -307,6 +307,12 @@
     .grid{grid-template-columns:1fr}
     h1{font-size:17px}
   }
+  /* 手机端：避免 iOS 聚焦输入框时自动放大页面（字号小于16px会触发） */
+  @media (max-width:640px){
+    input, select, textarea{font-size:16px}
+    .calc-panel input, .calc-panel select, .search-wrap input{font-size:16px}
+    button, #tabs button, .recipe-card, .ing, .calc-panel input, .calc-panel select{touch-action:manipulation}
+  }
 </style>
 </head>
 <body>
